@@ -82,6 +82,13 @@ class SpeedometerStateTest {
         vm.onDisplayTick(nowElapsedMs = 17_500L)
         assertEquals(72, vm.uiState.value.speedKmh)
         assertTrue(vm.uiState.value.isOverSpeedLimit)
+
+        // Pure Speed Mode toggles cleanly
+        assertFalse(vm.uiState.value.isPureSpeedMode)
+        assertTrue(vm.togglePureSpeedMode())
+        assertTrue(vm.uiState.value.isPureSpeedMode)
+        assertFalse(vm.togglePureSpeedMode())
+        assertFalse(vm.uiState.value.isPureSpeedMode)
     }
 
     @Test

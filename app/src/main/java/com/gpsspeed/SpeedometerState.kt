@@ -23,7 +23,8 @@ data class SpeedometerUiState(
     val speedLimitKmh: Int? = null,
     val speedAlertSoundEnabled: Boolean = true,
     val isOverSpeedLimit: Boolean = false,
-    val isScreenDimmed: Boolean = false
+    val isScreenDimmed: Boolean = false,
+    val isPureSpeedMode: Boolean = false
 )
 
 object SpeedCalculator {

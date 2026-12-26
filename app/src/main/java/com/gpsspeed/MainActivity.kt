@@ -183,6 +183,13 @@ class MainActivity : AppCompatActivity() {
             handleActionButtonClick()
         }
 
+        binding.speedContainer.setOnClickListener {
+            val enabled = viewModel.togglePureSpeedMode()
+            if (enabled) {
+                Toast.makeText(this, R.string.pure_speed_mode_enabled, Toast.LENGTH_SHORT).show()
+            }
+        }
+
         applyImmersiveMode()
         observeUiState()
 
@@ -236,8 +243,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyImmersiveMode() {
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val isPureMode = viewModel.uiState.value.isPureSpeedMode
         val controller = WindowCompat.getInsetsController(window, window.decorView)
-        if (isLandscape) {
+        if (isLandscape || isPureMode) {
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(WindowInsetsCompat.Type.systemBars())
@@ -362,31 +370,48 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        if (prev == null || prev.connectionReason != state.connectionReason) {
-            when (state.connectionReason) {
-                GpsConnectionReason.CONNECTED -> {
-                    binding.statusHint.visibility = View.GONE
-                    binding.actionButton.visibility = View.GONE
-                }
-                GpsConnectionReason.WAITING_FOR_SIGNAL -> {
-                    binding.statusHint.visibility = View.VISIBLE
-                    binding.statusHint.text = getString(R.string.hint_waiting_gps)
-                    binding.actionButton.visibility = View.GONE
-                }
-                GpsConnectionReason.GPS_DISABLED -> {
-                    binding.statusHint.visibility = View.VISIBLE
-                    binding.statusHint.text = getString(R.string.hint_gps_disabled)
-                    binding.actionButton.visibility = View.VISIBLE
-                    binding.actionButton.text = getString(R.string.action_enable_gps)
-                }
-                GpsConnectionReason.PERMISSION_REQUIRED -> {
-                    binding.statusHint.visibility = View.VISIBLE
-                    binding.statusHint.text = getString(R.string.hint_permission_required)
-                    binding.actionButton.visibility = View.VISIBLE
-                    binding.actionButton.text = if (permissionPermanentlyDenied) {
-                        getString(R.string.action_open_settings)
-                    } else {
-                        getString(R.string.action_grant_permission)
+        if (prev == null || prev.isPureSpeedMode != state.isPureSpeedMode) {
+            val chromeVisibility = if (state.isPureSpeedMode) View.GONE else View.VISIBLE
+            binding.btnUpdate.visibility = chromeVisibility
+            binding.btnRotate.visibility = chromeVisibility
+            binding.btnLimit.visibility = chromeVisibility
+            binding.metricsRow.visibility = chromeVisibility
+            applyImmersiveMode()
+        }
+
+        if (prev == null || prev.connectionReason != state.connectionReason || prev.isPureSpeedMode != state.isPureSpeedMode) {
+            val hideNonActionHint = state.isPureSpeedMode &&
+                (state.connectionReason == GpsConnectionReason.CONNECTED ||
+                    state.connectionReason == GpsConnectionReason.WAITING_FOR_SIGNAL)
+            if (hideNonActionHint) {
+                binding.actionContainer.visibility = View.GONE
+            } else {
+                binding.actionContainer.visibility = View.VISIBLE
+                when (state.connectionReason) {
+                    GpsConnectionReason.CONNECTED -> {
+                        binding.statusHint.visibility = View.GONE
+                        binding.actionButton.visibility = View.GONE
+                    }
+                    GpsConnectionReason.WAITING_FOR_SIGNAL -> {
+                        binding.statusHint.visibility = View.VISIBLE
+                        binding.statusHint.text = getString(R.string.hint_waiting_gps)
+                        binding.actionButton.visibility = View.GONE
+                    }
+                    GpsConnectionReason.GPS_DISABLED -> {
+                        binding.statusHint.visibility = View.VISIBLE
+                        binding.statusHint.text = getString(R.string.hint_gps_disabled)
+                        binding.actionButton.visibility = View.VISIBLE
+                        binding.actionButton.text = getString(R.string.action_enable_gps)
+                    }
+                    GpsConnectionReason.PERMISSION_REQUIRED -> {
+                        binding.statusHint.visibility = View.VISIBLE
+                        binding.statusHint.text = getString(R.string.hint_permission_required)
+                        binding.actionButton.visibility = View.VISIBLE
+                        binding.actionButton.text = if (permissionPermanentlyDenied) {
+                            getString(R.string.action_open_settings)
+                        } else {
+                            getString(R.string.action_grant_permission)
+                        }
                     }
                 }
             }

@@ -50,6 +50,12 @@ class SpeedometerViewModel : ViewModel() {
         }
     }
 
+    fun togglePureSpeedMode(): Boolean {
+        val next = !_uiState.value.isPureSpeedMode
+        _uiState.update { it.copy(isPureSpeedMode = next) }
+        return next
+    }
+
     fun onPermissionAndProviderState(
         hasLocationPermission: Boolean,
         gpsProviderEnabled: Boolean,
