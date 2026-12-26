@@ -33,4 +33,10 @@
     <string name="orientation_auto">Tự động xoay màn hình</string>
     <string name="orientation_landscape">Đã chuyển sang màn hình ngang</string>
     <string name="orientation_portrait">Đã chuyển sang màn hình dọc</string>
+    <string name="btn_limit_off">Giới hạn: Tắt</string>
+    <string name="btn_limit_value">≤ %1$d km/h</string>
+    <string name="limit_dialog_title">Cảnh báo tốc độ</string>
+    <string name="limit_option_off">Tắt cảnh báo</string>
+    <string name="limit_sound_toggle">Phát tiếng bíp khi vượt mốc</string>
+    <string name="limit_dialog_close">Đóng</string>
 </resources>

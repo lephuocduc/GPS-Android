@@ -19,13 +19,18 @@ data class SpeedometerUiState(
     val satellitesUsed: Int? = null,
     val satellitesVisible: Int? = null,
     val availableUpdate: ReleaseInfo? = null,
-    val isCheckingUpdate: Boolean = false
+    val isCheckingUpdate: Boolean = false,
+    val speedLimitKmh: Int? = null,
+    val speedAlertSoundEnabled: Boolean = true,
+    val isOverSpeedLimit: Boolean = false,
+    val isScreenDimmed: Boolean = false
 )
 
 object SpeedCalculator {
     const val MPS_TO_KMH = 3.6f
     const val STATIONARY_THRESHOLD_KMH = 0.5f
     const val GPS_FIX_TIMEOUT_MS = 5_000L
+    const val AUTO_DIM_DELAY_MS = 15_000L
 
     fun metersPerSecondToKmh(speedMps: Float): Int {
         if (!speedMps.isFinite() || speedMps <= 0f) return 0
@@ -59,5 +64,19 @@ object SpeedCalculator {
         val diff = targetSpeed - currentDisplayed
         if (!isFirstHalfStep || abs(diff) <= 1) return targetSpeed
         return currentDisplayed + (diff / 2)
+    }
+
+    fun isOverSpeedLimit(speedKmh: Int, speedLimitKmh: Int?): Boolean {
+        return speedLimitKmh != null && speedLimitKmh > 0 && speedKmh > speedLimitKmh
+    }
+
+    fun shouldDimScreen(
+        stationarySinceElapsedMs: Long?,
+        nowElapsedMs: Long,
+        delayMs: Long = AUTO_DIM_DELAY_MS
+    ): Boolean {
+        if (stationarySinceElapsedMs == null) return false
+        val elapsed = nowElapsedMs - stationarySinceElapsedMs
+        return elapsed >= delayMs
     }
 }

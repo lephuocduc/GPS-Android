@@ -30,13 +30,21 @@ class SpeedometerStateTest {
 
     @Test
     fun stepDisplayedSpeed_updatesTwicePerSecondSmoothly() {
-        // First 500ms tick moves halfway (40 -> 42), second 500ms tick snaps to target (42 -> 44)
         assertEquals(42, SpeedCalculator.stepDisplayedSpeed(40, 44, isFirstHalfStep = true))
         assertEquals(44, SpeedCalculator.stepDisplayedSpeed(42, 44, isFirstHalfStep = false))
-
-        // Small diff (<= 1 km/h) snaps immediately
         assertEquals(41, SpeedCalculator.stepDisplayedSpeed(40, 41, isFirstHalfStep = true))
         assertEquals(40, SpeedCalculator.stepDisplayedSpeed(40, 40, isFirstHalfStep = true))
+    }
+
+    @Test
+    fun speedLimitAndAutoDimHelpers_behaveCorrectly() {
+        assertFalse(SpeedCalculator.isOverSpeedLimit(60, null))
+        assertFalse(SpeedCalculator.isOverSpeedLimit(60, 60))
+        assertTrue(SpeedCalculator.isOverSpeedLimit(61, 60))
+
+        assertFalse(SpeedCalculator.shouldDimScreen(null, 20_000L))
+        assertFalse(SpeedCalculator.shouldDimScreen(1_000L, 15_999L))
+        assertTrue(SpeedCalculator.shouldDimScreen(1_000L, 16_000L))
     }
 
     @Test
@@ -51,10 +59,35 @@ class SpeedometerStateTest {
     }
 
     @Test
+    fun viewModel_speedLimitAlertAndAutoDimLifecycle() {
+        val vm = SpeedometerViewModel()
+        vm.configureSpeedAlert(limitKmh = 50, soundEnabled = true)
+        vm.onPermissionAndProviderState(true, true, nowElapsedMs = 1_000L)
+
+        // Stationary for 15s -> dims screen
+        vm.onDisplayTick(nowElapsedMs = 16_000L)
+        assertTrue(vm.uiState.value.isScreenDimmed)
+
+        // User touches screen -> brightens immediately
+        vm.onUserInteraction(nowElapsedMs = 16_500L)
+        assertFalse(vm.uiState.value.isScreenDimmed)
+
+        // Moving at 72 km/h (20 m/s) -> stays bright and triggers speed alert once above 50
+        vm.onLocationUpdate(true, 20f, true, 5f, nowElapsedMs = 17_000L)
+        assertFalse(vm.uiState.value.isScreenDimmed)
+        // First half-step: 0 -> 36 (<= 50)
+        assertEquals(36, vm.uiState.value.speedKmh)
+        assertFalse(vm.uiState.value.isOverSpeedLimit)
+        // Second 500ms tick: 36 -> 72 (> 50) -> alert active
+        vm.onDisplayTick(nowElapsedMs = 17_500L)
+        assertEquals(72, vm.uiState.value.speedKmh)
+        assertTrue(vm.uiState.value.isOverSpeedLimit)
+    }
+
+    @Test
     fun viewModel_transitionsBetweenConnectedAndNotConnectedWith2HzTicks() {
         val vm = SpeedometerViewModel()
 
-        // Missing permission -> Not connected
         vm.onPermissionAndProviderState(
             hasLocationPermission = false,
             gpsProviderEnabled = true,
@@ -63,7 +96,6 @@ class SpeedometerStateTest {
         assertFalse(vm.uiState.value.isConnected)
         assertEquals(GpsConnectionReason.PERMISSION_REQUIRED, vm.uiState.value.connectionReason)
 
-        // Permission granted, GPS enabled, waiting for first fix -> Not connected
         vm.onPermissionAndProviderState(
             hasLocationPermission = true,
             gpsProviderEnabled = true,
@@ -72,7 +104,6 @@ class SpeedometerStateTest {
         assertFalse(vm.uiState.value.isConnected)
         assertEquals(GpsConnectionReason.WAITING_FOR_SIGNAL, vm.uiState.value.connectionReason)
 
-        // First fresh GPS fix arrives (54 km/h) -> immediately Connected, first half-step shown (27 km/h)
         vm.onLocationUpdate(
             hasSpeed = true,
             speedMps = 15f, // 54 km/h
@@ -86,11 +117,9 @@ class SpeedometerStateTest {
         assertEquals(54, vm.uiState.value.maxSpeedKmh)
         assertEquals(4, vm.uiState.value.accuracyMeters)
 
-        // Next 500ms tick snaps to full target speed (54 km/h)
         vm.onDisplayTick(nowElapsedMs = 3_500L)
         assertEquals(54, vm.uiState.value.speedKmh)
 
-        // Signal goes stale after timeout -> Not connected & speed resets to 0, max speed kept
         vm.onDisplayTick(nowElapsedMs = 9_000L)
         assertFalse(vm.uiState.value.isConnected)
         assertEquals(GpsConnectionReason.WAITING_FOR_SIGNAL, vm.uiState.value.connectionReason)
@@ -98,7 +127,6 @@ class SpeedometerStateTest {
         assertEquals(54, vm.uiState.value.maxSpeedKmh)
         assertNull(vm.uiState.value.accuracyMeters)
 
-        // Reset max speed
         vm.resetMaxSpeed()
         assertEquals(0, vm.uiState.value.maxSpeedKmh)
     }
