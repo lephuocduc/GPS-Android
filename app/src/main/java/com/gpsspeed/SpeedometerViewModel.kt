@@ -20,6 +20,9 @@ class SpeedometerViewModel : ViewModel() {
     private var latestAccuracyMeters: Int? = null
     private var pendingFirstHalfStep: Boolean = false
     private var stationarySinceElapsedMs: Long? = null
+    private var isManualPureModePinned: Boolean = false
+    private var isAutoPureModeActive: Boolean = false
+    private var suppressAutoPureUntilElapsedMs: Long = 0L
     var hasAutoCheckedUpdate: Boolean = false
 
     fun configureSpeedAlert(limitKmh: Int?, soundEnabled: Boolean) {
@@ -45,13 +48,26 @@ class SpeedometerViewModel : ViewModel() {
         if (_uiState.value.speedKmh <= SpeedCalculator.STATIONARY_DIM_MAX_KMH) {
             stationarySinceElapsedMs = nowElapsedMs
         }
+        // Keep controls visible while user is interacting during a manual override while moving
+        if (!_uiState.value.isPureSpeedMode && suppressAutoPureUntilElapsedMs > nowElapsedMs) {
+            suppressAutoPureUntilElapsedMs = nowElapsedMs + SpeedCalculator.MANUAL_PURE_MODE_OVERRIDE_MS
+        }
         if (_uiState.value.isScreenDimmed) {
             _uiState.update { it.copy(isScreenDimmed = false) }
         }
     }
 
-    fun togglePureSpeedMode(): Boolean {
+    fun togglePureSpeedMode(nowElapsedMs: Long = 0L): Boolean {
         val next = !_uiState.value.isPureSpeedMode
+        if (next) {
+            isManualPureModePinned = true
+            isAutoPureModeActive = false
+            suppressAutoPureUntilElapsedMs = 0L
+        } else {
+            isManualPureModePinned = false
+            isAutoPureModeActive = false
+            suppressAutoPureUntilElapsedMs = nowElapsedMs + SpeedCalculator.MANUAL_PURE_MODE_OVERRIDE_MS
+        }
         _uiState.update { it.copy(isPureSpeedMode = next) }
         return next
     }
@@ -67,12 +83,14 @@ class SpeedometerViewModel : ViewModel() {
         if (!hasPermission) {
             clearFixState()
             val shouldDim = updateStationaryAndShouldDim(speedKmh = 0, nowElapsedMs = nowElapsedMs)
+            val pureMode = evaluatePureSpeedMode(speedKmh = 0, nowElapsedMs = nowElapsedMs)
             _uiState.update {
                 if (!it.isConnected &&
                     it.connectionReason == GpsConnectionReason.PERMISSION_REQUIRED &&
                     it.speedKmh == 0 &&
                     !it.isOverSpeedLimit &&
                     it.isScreenDimmed == shouldDim &&
+                    it.isPureSpeedMode == pureMode &&
                     it.accuracyMeters == null &&
                     it.satellitesUsed == null
                 ) {
@@ -86,7 +104,8 @@ class SpeedometerViewModel : ViewModel() {
                         satellitesUsed = null,
                         satellitesVisible = null,
                         isOverSpeedLimit = false,
-                        isScreenDimmed = shouldDim
+                        isScreenDimmed = shouldDim,
+                        isPureSpeedMode = pureMode
                     )
                 }
             }
@@ -96,12 +115,14 @@ class SpeedometerViewModel : ViewModel() {
         if (!isGpsProviderEnabled) {
             clearFixState()
             val shouldDim = updateStationaryAndShouldDim(speedKmh = 0, nowElapsedMs = nowElapsedMs)
+            val pureMode = evaluatePureSpeedMode(speedKmh = 0, nowElapsedMs = nowElapsedMs)
             _uiState.update {
                 if (!it.isConnected &&
                     it.connectionReason == GpsConnectionReason.GPS_DISABLED &&
                     it.speedKmh == 0 &&
                     !it.isOverSpeedLimit &&
                     it.isScreenDimmed == shouldDim &&
+                    it.isPureSpeedMode == pureMode &&
                     it.accuracyMeters == null &&
                     it.satellitesUsed == null
                 ) {
@@ -115,7 +136,8 @@ class SpeedometerViewModel : ViewModel() {
                         satellitesUsed = null,
                         satellitesVisible = null,
                         isOverSpeedLimit = false,
-                        isScreenDimmed = shouldDim
+                        isScreenDimmed = shouldDim,
+                        isPureSpeedMode = pureMode
                     )
                 }
             }
@@ -200,17 +222,20 @@ class SpeedometerViewModel : ViewModel() {
 
     /**
      * Invoked every 500ms (2 times per second) while the Activity is in the foreground.
-     * Handles GPS staleness, 2 Hz displayed speed updates, speed limit alerts, and stationary auto-dim.
+     * Handles GPS staleness, 2 Hz displayed speed updates, speed limit alerts,
+     * stationary auto-dim, and automatic Pure Speed Mode while moving.
      */
     fun onDisplayTick(nowElapsedMs: Long) {
         if (!hasPermission) {
             val shouldDim = updateStationaryAndShouldDim(speedKmh = 0, nowElapsedMs = nowElapsedMs)
+            val pureMode = evaluatePureSpeedMode(speedKmh = 0, nowElapsedMs = nowElapsedMs)
             _uiState.update {
                 if (!it.isConnected &&
                     it.connectionReason == GpsConnectionReason.PERMISSION_REQUIRED &&
                     it.speedKmh == 0 &&
                     !it.isOverSpeedLimit &&
-                    it.isScreenDimmed == shouldDim
+                    it.isScreenDimmed == shouldDim &&
+                    it.isPureSpeedMode == pureMode
                 ) {
                     it
                 } else {
@@ -219,7 +244,8 @@ class SpeedometerViewModel : ViewModel() {
                         isConnected = false,
                         connectionReason = GpsConnectionReason.PERMISSION_REQUIRED,
                         isOverSpeedLimit = false,
-                        isScreenDimmed = shouldDim
+                        isScreenDimmed = shouldDim,
+                        isPureSpeedMode = pureMode
                     )
                 }
             }
@@ -228,12 +254,14 @@ class SpeedometerViewModel : ViewModel() {
 
         if (!isGpsProviderEnabled) {
             val shouldDim = updateStationaryAndShouldDim(speedKmh = 0, nowElapsedMs = nowElapsedMs)
+            val pureMode = evaluatePureSpeedMode(speedKmh = 0, nowElapsedMs = nowElapsedMs)
             _uiState.update {
                 if (!it.isConnected &&
                     it.connectionReason == GpsConnectionReason.GPS_DISABLED &&
                     it.speedKmh == 0 &&
                     !it.isOverSpeedLimit &&
-                    it.isScreenDimmed == shouldDim
+                    it.isScreenDimmed == shouldDim &&
+                    it.isPureSpeedMode == pureMode
                 ) {
                     it
                 } else {
@@ -242,7 +270,8 @@ class SpeedometerViewModel : ViewModel() {
                         isConnected = false,
                         connectionReason = GpsConnectionReason.GPS_DISABLED,
                         isOverSpeedLimit = false,
-                        isScreenDimmed = shouldDim
+                        isScreenDimmed = shouldDim,
+                        isPureSpeedMode = pureMode
                     )
                 }
             }
@@ -255,12 +284,14 @@ class SpeedometerViewModel : ViewModel() {
             latestAccuracyMeters = null
             pendingFirstHalfStep = false
             val shouldDim = updateStationaryAndShouldDim(speedKmh = 0, nowElapsedMs = nowElapsedMs)
+            val pureMode = evaluatePureSpeedMode(speedKmh = 0, nowElapsedMs = nowElapsedMs)
             _uiState.update { state ->
                 if (!state.isConnected &&
                     state.connectionReason == GpsConnectionReason.WAITING_FOR_SIGNAL &&
                     state.speedKmh == 0 &&
                     !state.isOverSpeedLimit &&
                     state.isScreenDimmed == shouldDim &&
+                    state.isPureSpeedMode == pureMode &&
                     state.accuracyMeters == null
                 ) {
                     state
@@ -271,7 +302,8 @@ class SpeedometerViewModel : ViewModel() {
                         connectionReason = GpsConnectionReason.WAITING_FOR_SIGNAL,
                         accuracyMeters = null,
                         isOverSpeedLimit = false,
-                        isScreenDimmed = shouldDim
+                        isScreenDimmed = shouldDim,
+                        isPureSpeedMode = pureMode
                     )
                 }
             }
@@ -289,6 +321,7 @@ class SpeedometerViewModel : ViewModel() {
         val nextMax = max(currentState.maxSpeedKmh, max(nextSpeed, targetSpeedKmh))
         val isOverLimit = SpeedCalculator.isOverSpeedLimit(nextSpeed, currentState.speedLimitKmh)
         val shouldDim = updateStationaryAndShouldDim(speedKmh = nextSpeed, nowElapsedMs = nowElapsedMs)
+        val pureMode = evaluatePureSpeedMode(speedKmh = nextSpeed, nowElapsedMs = nowElapsedMs)
 
         if (currentState.isConnected &&
             currentState.connectionReason == GpsConnectionReason.CONNECTED &&
@@ -296,7 +329,8 @@ class SpeedometerViewModel : ViewModel() {
             currentState.maxSpeedKmh == nextMax &&
             currentState.accuracyMeters == latestAccuracyMeters &&
             currentState.isOverSpeedLimit == isOverLimit &&
-            currentState.isScreenDimmed == shouldDim
+            currentState.isScreenDimmed == shouldDim &&
+            currentState.isPureSpeedMode == pureMode
         ) {
             return
         }
@@ -309,7 +343,8 @@ class SpeedometerViewModel : ViewModel() {
                 connectionReason = GpsConnectionReason.CONNECTED,
                 accuracyMeters = latestAccuracyMeters,
                 isOverSpeedLimit = isOverLimit,
-                isScreenDimmed = shouldDim
+                isScreenDimmed = shouldDim,
+                isPureSpeedMode = pureMode
             )
         }
     }
@@ -339,6 +374,25 @@ class SpeedometerViewModel : ViewModel() {
             stationarySinceElapsedMs = nowElapsedMs
         }
         return SpeedCalculator.shouldDimScreen(stationarySinceElapsedMs, nowElapsedMs)
+    }
+
+    private fun evaluatePureSpeedMode(speedKmh: Int, nowElapsedMs: Long): Boolean {
+        if (isManualPureModePinned) return true
+
+        if (speedKmh >= SpeedCalculator.AUTO_PURE_MODE_SPEED_KMH) {
+            if (nowElapsedMs >= suppressAutoPureUntilElapsedMs) {
+                isAutoPureModeActive = true
+            }
+            return isAutoPureModeActive
+        }
+
+        if (isAutoPureModeActive && speedKmh <= SpeedCalculator.STATIONARY_DIM_MAX_KMH) {
+            val stoppedSince = stationarySinceElapsedMs
+            if (stoppedSince != null && nowElapsedMs - stoppedSince >= SpeedCalculator.AUTO_PURE_MODE_EXIT_DELAY_MS) {
+                isAutoPureModeActive = false
+            }
+        }
+        return isAutoPureModeActive
     }
 
     private fun clearFixState() {

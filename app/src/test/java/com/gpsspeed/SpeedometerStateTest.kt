@@ -72,22 +72,34 @@ class SpeedometerStateTest {
         vm.onUserInteraction(nowElapsedMs = 16_500L)
         assertFalse(vm.uiState.value.isScreenDimmed)
 
-        // Moving at 72 km/h (20 m/s) -> stays bright and triggers speed alert once above 50
+        // Moving at 72 km/h (20 m/s) -> stays bright, auto-enters Pure Speed Mode, triggers speed alert > 50
         vm.onLocationUpdate(true, 20f, true, 5f, nowElapsedMs = 17_000L)
         assertFalse(vm.uiState.value.isScreenDimmed)
-        // First half-step: 0 -> 36 (<= 50)
+        // First half-step: 0 -> 36 (<= 50), already >= 5 km/h -> auto Pure Speed Mode ON
         assertEquals(36, vm.uiState.value.speedKmh)
         assertFalse(vm.uiState.value.isOverSpeedLimit)
+        assertTrue(vm.uiState.value.isPureSpeedMode)
         // Second 500ms tick: 36 -> 72 (> 50) -> alert active
         vm.onDisplayTick(nowElapsedMs = 17_500L)
         assertEquals(72, vm.uiState.value.speedKmh)
         assertTrue(vm.uiState.value.isOverSpeedLimit)
 
-        // Pure Speed Mode toggles cleanly
+        // User taps to exit Pure Speed Mode while moving -> stays exited during 10s grace period
+        assertFalse(vm.togglePureSpeedMode(nowElapsedMs = 18_000L))
         assertFalse(vm.uiState.value.isPureSpeedMode)
-        assertTrue(vm.togglePureSpeedMode())
+        vm.onDisplayTick(nowElapsedMs = 22_000L)
+        assertFalse(vm.uiState.value.isPureSpeedMode)
+
+        // After 10s grace period while still moving -> auto re-enters Pure Speed Mode
+        vm.onLocationUpdate(true, 20f, true, 5f, nowElapsedMs = 28_000L)
+        vm.onDisplayTick(nowElapsedMs = 28_500L)
         assertTrue(vm.uiState.value.isPureSpeedMode)
-        assertFalse(vm.togglePureSpeedMode())
+
+        // Vehicle stops (0 km/h) -> after 3s stationary, auto Pure Speed Mode exits
+        vm.onLocationUpdate(true, 0f, true, 5f, nowElapsedMs = 29_000L)
+        vm.onDisplayTick(nowElapsedMs = 29_500L)
+        vm.onDisplayTick(nowElapsedMs = 30_000L) // reaches 0 km/h
+        vm.onDisplayTick(nowElapsedMs = 33_500L) // >= 3s stopped
         assertFalse(vm.uiState.value.isPureSpeedMode)
     }
 

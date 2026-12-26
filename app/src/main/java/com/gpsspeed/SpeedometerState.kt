@@ -31,6 +31,9 @@ object SpeedCalculator {
     const val MPS_TO_KMH = 3.6f
     const val STATIONARY_THRESHOLD_KMH = 0.5f
     const val STATIONARY_DIM_MAX_KMH = 2
+    const val AUTO_PURE_MODE_SPEED_KMH = 5
+    const val AUTO_PURE_MODE_EXIT_DELAY_MS = 3_000L
+    const val MANUAL_PURE_MODE_OVERRIDE_MS = 10_000L
     const val GPS_FIX_TIMEOUT_MS = 10_000L
     const val AUTO_DIM_DELAY_MS = 15_000L
 

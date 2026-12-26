@@ -183,7 +183,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.speedContainer.setOnClickListener {
-            val enabled = viewModel.togglePureSpeedMode()
+            val enabled = viewModel.togglePureSpeedMode(SystemClock.elapsedRealtime())
             if (enabled) {
                 Toast.makeText(this, R.string.pure_speed_mode_enabled, Toast.LENGTH_SHORT).show()
             }
