@@ -42,7 +42,7 @@ class SpeedometerViewModel : ViewModel() {
     }
 
     fun onUserInteraction(nowElapsedMs: Long) {
-        if (_uiState.value.speedKmh == 0) {
+        if (_uiState.value.speedKmh <= SpeedCalculator.STATIONARY_DIM_MAX_KMH) {
             stationarySinceElapsedMs = nowElapsedMs
         }
         if (_uiState.value.isScreenDimmed) {
@@ -331,7 +331,7 @@ class SpeedometerViewModel : ViewModel() {
     }
 
     private fun updateStationaryAndShouldDim(speedKmh: Int, nowElapsedMs: Long): Boolean {
-        if (speedKmh > 0) {
+        if (speedKmh > SpeedCalculator.STATIONARY_DIM_MAX_KMH) {
             stationarySinceElapsedMs = null
             return false
         }

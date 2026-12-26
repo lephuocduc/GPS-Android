@@ -206,6 +206,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         applyImmersiveMode()
+        applyScreenBrightness(viewModel.uiState.value.isScreenDimmed)
         refreshGpsTracking()
         mainHandler.removeCallbacks(displayTickRunnable)
         mainHandler.postDelayed(displayTickRunnable, UI_UPDATE_INTERVAL_MS)
@@ -264,6 +265,10 @@ class MainActivity : AppCompatActivity() {
         if (params.screenBrightness != targetBrightness) {
             params.screenBrightness = targetBrightness
             window.attributes = params
+        }
+        val targetAlpha = if (dimmed) DIMMED_UI_ALPHA else 1.0f
+        if (binding.root.alpha != targetAlpha) {
+            binding.root.alpha = targetAlpha
         }
     }
 
@@ -797,7 +802,8 @@ class MainActivity : AppCompatActivity() {
         private const val PROVIDER_POLL_INTERVAL_MS = 2_000L
         private const val GPS_RECONNECT_INTERVAL_MS = 12_000L
         private const val SPEED_ALERT_BEEP_COOLDOWN_MS = 5_000L
-        private const val DIMMED_SCREEN_BRIGHTNESS = 0.08f
+        private const val DIMMED_SCREEN_BRIGHTNESS = 0.01f
+        private const val DIMMED_UI_ALPHA = 0.45f
         private const val PREFS_NAME = "gps_speed_prefs"
         private const val KEY_SPEED_LIMIT = "speed_limit_kmh"
         private const val KEY_ALERT_SOUND = "speed_alert_sound"
