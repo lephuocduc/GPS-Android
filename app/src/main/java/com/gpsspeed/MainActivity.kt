@@ -51,6 +51,9 @@ class MainActivity : AppCompatActivity() {
     private var pendingInstallApk: File? = null
     private var downloadDialog: AlertDialog? = null
     private var lastRenderedState: SpeedometerUiState? = null
+    private var lastGpsReconnectAttemptMs: Long = 0L
+    private var lastProviderPollMs: Long = 0L
+    private var connectingDotStep: Int = 0
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -89,12 +92,13 @@ class MainActivity : AppCompatActivity() {
 
         override fun onProviderEnabled(provider: String) {
             if (provider == LocationManager.GPS_PROVIDER) {
-                refreshGpsTracking()
+                refreshGpsTracking(forceRestart = true)
             }
         }
 
         override fun onProviderDisabled(provider: String) {
             if (provider == LocationManager.GPS_PROVIDER) {
+                stopGpsListening()
                 viewModel.onPermissionAndProviderState(
                     hasLocationPermission = hasFineLocationPermission(),
                     gpsProviderEnabled = false,
@@ -121,11 +125,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Unified 500ms (2 Hz) foreground tick: drives 2x/sec speed updates and staleness checks
-    // without 60fps animation overhead or separate timers.
+    // Unified 500ms (2 Hz) foreground tick: drives 2x/sec speed updates, staleness checks,
+    // and automatic GPS reconnection while disconnected.
     private val displayTickRunnable = object : Runnable {
         override fun run() {
-            viewModel.onDisplayTick(SystemClock.elapsedRealtime())
+            val now = SystemClock.elapsedRealtime()
+            viewModel.onDisplayTick(now)
+            handleAutoReconnect(now)
             mainHandler.postDelayed(this, UI_UPDATE_INTERVAL_MS)
         }
     }
@@ -487,19 +493,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun refreshGpsTracking() {
+    private fun refreshGpsTracking(forceRestart: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
         val hasPermission = hasFineLocationPermission()
         val gpsEnabled = isGpsProviderEnabled()
 
         viewModel.onPermissionAndProviderState(
             hasLocationPermission = hasPermission,
             gpsProviderEnabled = gpsEnabled,
-            nowElapsedMs = SystemClock.elapsedRealtime()
+            nowElapsedMs = now
         )
 
-        if (!hasPermission) {
+        if (!hasPermission || !gpsEnabled) {
             stopGpsListening()
             return
+        }
+
+        if (forceRestart && isListeningGps) {
+            stopGpsListening()
         }
 
         if (!isListeningGps) {
@@ -514,6 +525,41 @@ class MainActivity : AppCompatActivity() {
                 )
                 registerGnssCallbackCompat()
                 isListeningGps = true
+                lastGpsReconnectAttemptMs = now
+            }
+        }
+    }
+
+    private fun handleAutoReconnect(nowElapsedMs: Long) {
+        val state = viewModel.uiState.value
+        if (state.isConnected) {
+            lastGpsReconnectAttemptMs = nowElapsedMs
+            return
+        }
+
+        // Poll GPS provider state every 2s while disconnected so enabling GPS from Quick Settings
+        // immediately resumes connecting without needing to leave and reopen the app.
+        if (nowElapsedMs - lastProviderPollMs >= PROVIDER_POLL_INTERVAL_MS) {
+            lastProviderPollMs = nowElapsedMs
+            val hasPermission = hasFineLocationPermission()
+            val gpsEnabled = isGpsProviderEnabled()
+            if (hasPermission && gpsEnabled && state.connectionReason != GpsConnectionReason.WAITING_FOR_SIGNAL) {
+                refreshGpsTracking(forceRestart = true)
+                return
+            }
+        }
+
+        if (state.connectionReason == GpsConnectionReason.WAITING_FOR_SIGNAL) {
+            connectingDotStep = (connectingDotStep + 1) % 3
+            val dots = when (connectingDotStep) {
+                0 -> "."
+                1 -> ".."
+                else -> "..."
+            }
+            binding.statusHint.text = "${getString(R.string.hint_waiting_gps)}$dots"
+
+            if (!isListeningGps || nowElapsedMs - lastGpsReconnectAttemptMs >= GPS_RECONNECT_INTERVAL_MS) {
+                refreshGpsTracking(forceRestart = true)
             }
         }
     }
@@ -541,5 +587,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val GPS_UPDATE_INTERVAL_MS = 500L
         private const val UI_UPDATE_INTERVAL_MS = 500L
+        private const val PROVIDER_POLL_INTERVAL_MS = 2_000L
+        private const val GPS_RECONNECT_INTERVAL_MS = 12_000L
     }
 }
