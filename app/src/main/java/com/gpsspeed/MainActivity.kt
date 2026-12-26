@@ -159,7 +159,7 @@ class MainActivity : AppCompatActivity() {
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
 
-        val savedLimit = prefs.getInt(KEY_SPEED_LIMIT, 0).takeIf { it > 0 }
+        val savedLimit = prefs.getInt(KEY_SPEED_LIMIT, 0).takeIf { it in SPEED_LIMIT_PRESETS }
         val savedSound = prefs.getBoolean(KEY_ALERT_SOUND, true)
         viewModel.configureSpeedAlert(limitKmh = savedLimit, soundEnabled = savedSound)
 
@@ -410,7 +410,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSpeedLimitDialog() {
         val currentState = viewModel.uiState.value
-        val presets = listOf<Int?>(null, 50, 60, 80, 100, 120)
+        val presets = listOf<Int?>(null) + SPEED_LIMIT_PRESETS
         val paddingPx = (20 * resources.displayMetrics.density).toInt()
 
         val container = LinearLayout(this).apply {
@@ -776,5 +776,6 @@ class MainActivity : AppCompatActivity() {
         private const val PREFS_NAME = "gps_speed_prefs"
         private const val KEY_SPEED_LIMIT = "speed_limit_kmh"
         private const val KEY_ALERT_SOUND = "speed_alert_sound"
+        private val SPEED_LIMIT_PRESETS = listOf(50, 60, 70)
     }
 }
