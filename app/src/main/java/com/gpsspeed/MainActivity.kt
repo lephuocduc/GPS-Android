@@ -285,7 +285,7 @@ class MainActivity : AppCompatActivity() {
         val prev = lastRenderedState
 
         if (prev == null || prev.speedKmh != state.speedKmh) {
-            binding.speedValue.text = state.speedKmh.toString()
+            binding.speedValue.setSpeedText(state.speedKmh.toString())
         }
 
         if (prev == null || prev.isOverSpeedLimit != state.isOverSpeedLimit) {
@@ -294,7 +294,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 ContextCompat.getColor(this, R.color.text_primary)
             }
-            binding.speedValue.setTextColor(speedColor)
+            binding.speedValue.setSpeedColor(speedColor)
         }
 
         if (state.isOverSpeedLimit && state.speedAlertSoundEnabled) {

@@ -20,23 +20,10 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
-        <TextView
+        <com.gpsspeed.FullBleedSpeedView
             android:id="@+id/speedValue"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:fontFeatureSettings="tnum"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:paddingStart="2dp"
-            android:paddingEnd="2dp"
-            android:text="0"
-            android:textColor="@color/text_primary"
-            android:textStyle="bold"
-            app:autoSizeMaxTextSize="420sp"
-            app:autoSizeMinTextSize="120sp"
-            app:autoSizeStepGranularity="6sp"
-            app:autoSizeTextType="uniform" />
+            android:layout_height="match_parent" />
     </FrameLayout>
 
     <TextView
