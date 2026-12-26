@@ -30,4 +30,7 @@
     <string name="update_permission_title">Cần cấp quyền cài đặt</string>
     <string name="update_permission_message">Hãy bật \"Cho phép từ nguồn này\" để cập nhật trực tiếp trong app.</string>
     <string name="update_permission_open">Mở cài đặt</string>
+    <string name="orientation_auto">Tự động xoay màn hình</string>
+    <string name="orientation_landscape">Đã chuyển sang màn hình ngang</string>
+    <string name="orientation_portrait">Đã chuyển sang màn hình dọc</string>
 </resources>

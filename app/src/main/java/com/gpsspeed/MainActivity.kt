@@ -454,11 +454,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleOrientation() {
-        val currentOrientation = resources.configuration.orientation
-        requestedOrientation = if (currentOrientation == Configuration.ORIENTATION_LANDSCAPE) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        when (requestedOrientation) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT -> {
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                Toast.makeText(this, R.string.orientation_auto, Toast.LENGTH_SHORT).show()
+            }
+            else -> {
+                val currentOrientation = resources.configuration.orientation
+                if (currentOrientation == Configuration.ORIENTATION_LANDSCAPE) {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    Toast.makeText(this, R.string.orientation_portrait, Toast.LENGTH_SHORT).show()
+                } else {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    Toast.makeText(this, R.string.orientation_landscape, Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
