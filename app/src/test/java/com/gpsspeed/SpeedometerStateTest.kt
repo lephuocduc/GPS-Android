@@ -29,6 +29,17 @@ class SpeedometerStateTest {
     }
 
     @Test
+    fun versionComparator_detectsNewerVersions() {
+        assertTrue(VersionComparator.isNewer("v1.0.2", "1.0.1"))
+        assertTrue(VersionComparator.isNewer("1.0.10", "1.0.2"))
+        assertTrue(VersionComparator.isNewer("1.1.0", "1.0.99"))
+        assertTrue(VersionComparator.isNewer("2.0.0", "1.9.9"))
+        assertFalse(VersionComparator.isNewer("1.0.2", "1.0.2"))
+        assertFalse(VersionComparator.isNewer("v1.0.1", "1.0.2"))
+        assertFalse(VersionComparator.isNewer("", "1.0.2"))
+    }
+
+    @Test
     fun viewModel_transitionsBetweenConnectedAndNotConnected() {
         val vm = SpeedometerViewModel()
 

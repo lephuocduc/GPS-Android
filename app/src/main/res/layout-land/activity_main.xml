@@ -17,7 +17,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        app:layout_constraintGuide_percent="0.62" />
+        app:layout_constraintGuide_percent="0.58" />
 
     <LinearLayout
         android:id="@+id/speedContainer"
@@ -66,9 +66,9 @@
         android:background="@drawable/bg_status_disconnected"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="14dp"
+        android:paddingStart="12dp"
         android:paddingTop="8dp"
-        android:paddingEnd="14dp"
+        android:paddingEnd="12dp"
         android:paddingBottom="8dp"
         app:layout_constraintStart_toEndOf="@id/verticalGuideline"
         app:layout_constraintTop_toTopOf="parent">
@@ -86,9 +86,28 @@
             android:layout_marginStart="8dp"
             android:text="@string/gps_not_connected"
             android:textColor="@color/status_disconnected"
-            android:textSize="14sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/btnUpdate"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_marginEnd="6dp"
+        android:background="@drawable/bg_info_card"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:text="@string/btn_update"
+        android:textColor="@color/text_primary"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        app:layout_constraintBottom_toBottomOf="@id/statusContainer"
+        app:layout_constraintEnd_toStartOf="@id/btnRotate"
+        app:layout_constraintTop_toTopOf="@id/statusContainer" />
 
     <ImageButton
         android:id="@+id/btnRotate"

@@ -18,16 +18,23 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.location.LocationListenerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.gpsspeed.databinding.ActivityMainBinding
 import kotlinx.coroutines.launch
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
@@ -35,11 +42,14 @@ class MainActivity : AppCompatActivity() {
     private val viewModel: SpeedometerViewModel by viewModels()
 
     private lateinit var locationManager: LocationManager
+    private val appUpdater = AppUpdater()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var isListeningGps = false
     private var hasAskedPermissionOnce = false
     private var permissionPermanentlyDenied = false
+    private var pendingInstallApk: File? = null
+    private var downloadDialog: AlertDialog? = null
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -49,6 +59,18 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.ACCESS_FINE_LOCATION
         )
         refreshGpsTracking()
+    }
+
+    private val unknownSourcesLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val apk = pendingInstallApk
+        if (apk != null && apk.exists()) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
+                pendingInstallApk = null
+                launchApkInstaller(apk)
+            }
+        }
     }
 
     // LocationListenerCompat prevents AbstractMethodError on Android 8 (API 26)
@@ -118,6 +140,10 @@ class MainActivity : AppCompatActivity() {
             toggleOrientation()
         }
 
+        binding.btnUpdate.setOnClickListener {
+            handleUpdateButtonClick()
+        }
+
         binding.cardMaxSpeed.setOnClickListener {
             viewModel.resetMaxSpeed()
         }
@@ -131,6 +157,11 @@ class MainActivity : AppCompatActivity() {
         if (!hasFineLocationPermission() && savedInstanceState == null) {
             locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
         }
+
+        if (!viewModel.hasAutoCheckedUpdate) {
+            viewModel.hasAutoCheckedUpdate = true
+            checkForUpdates(userInitiated = false)
+        }
     }
 
     override fun onStart() {
@@ -143,6 +174,12 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
         mainHandler.removeCallbacks(stalenessCheckRunnable)
         stopGpsListening()
+    }
+
+    override fun onDestroy() {
+        downloadDialog?.dismiss()
+        downloadDialog = null
+        super.onDestroy()
     }
 
     private fun observeUiState() {
@@ -178,6 +215,24 @@ class MainActivity : AppCompatActivity() {
             binding.statusText.setTextColor(ContextCompat.getColor(this, R.color.status_disconnected))
         }
 
+        when {
+            state.isCheckingUpdate -> {
+                binding.btnUpdate.setBackgroundResource(R.drawable.bg_info_card)
+                binding.btnUpdate.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                binding.btnUpdate.text = getString(R.string.btn_update_checking)
+            }
+            state.availableUpdate != null -> {
+                binding.btnUpdate.setBackgroundResource(R.drawable.bg_update_available)
+                binding.btnUpdate.setTextColor(ContextCompat.getColor(this, R.color.accent_blue))
+                binding.btnUpdate.text = getString(R.string.btn_update_available)
+            }
+            else -> {
+                binding.btnUpdate.setBackgroundResource(R.drawable.bg_info_card)
+                binding.btnUpdate.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+                binding.btnUpdate.text = getString(R.string.btn_update)
+            }
+        }
+
         when (state.connectionReason) {
             GpsConnectionReason.CONNECTED -> {
                 binding.statusHint.visibility = View.GONE
@@ -205,6 +260,151 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun handleUpdateButtonClick() {
+        val existingUpdate = viewModel.uiState.value.availableUpdate
+        if (existingUpdate != null) {
+            showUpdateDialog(existingUpdate)
+        } else if (!viewModel.uiState.value.isCheckingUpdate) {
+            checkForUpdates(userInitiated = true)
+        }
+    }
+
+    private fun checkForUpdates(userInitiated: Boolean) {
+        viewModel.setCheckingUpdate(true)
+        lifecycleScope.launch {
+            when (val result = appUpdater.checkForUpdate(BuildConfig.VERSION_NAME)) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    viewModel.setAvailableUpdate(result.release)
+                    if (userInitiated) {
+                        showUpdateDialog(result.release)
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    viewModel.setAvailableUpdate(null)
+                    if (userInitiated) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            getString(R.string.update_up_to_date, result.currentVersion),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    viewModel.setCheckingUpdate(false)
+                    if (userInitiated) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            getString(R.string.update_check_failed, result.message),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showUpdateDialog(release: ReleaseInfo) {
+        val messageBuilder = StringBuilder()
+        messageBuilder.append("Phiên bản hiện tại: v${BuildConfig.VERSION_NAME}\n")
+        messageBuilder.append("Phiên bản mới: v${release.versionName}")
+        if (release.releaseNotes.isNotBlank()) {
+            messageBuilder.append("\n\n").append(release.releaseNotes)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.update_dialog_title)
+            .setMessage(messageBuilder.toString())
+            .setPositiveButton(R.string.update_dialog_action) { _, _ ->
+                startUpdateDownload(release)
+            }
+            .setNegativeButton(R.string.update_dialog_later, null)
+            .show()
+    }
+
+    private fun startUpdateDownload(release: ReleaseInfo) {
+        val paddingPx = (24 * resources.displayMetrics.density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(paddingPx, paddingPx / 2, paddingPx, paddingPx / 2)
+        }
+        val progressText = TextView(this).apply {
+            text = "0%"
+            setPadding(0, 0, 0, paddingPx / 3)
+        }
+        val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = false
+            max = 100
+            progress = 0
+        }
+        container.addView(progressText)
+        container.addView(progressBar)
+
+        downloadDialog?.dismiss()
+        downloadDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.update_downloading_title)
+            .setView(container)
+            .setCancelable(false)
+            .create()
+        downloadDialog?.show()
+
+        val targetFile = File(File(cacheDir, "updates"), "GPS-Speed-update.apk")
+        lifecycleScope.launch {
+            try {
+                val apkFile = appUpdater.downloadApk(release.downloadUrl, targetFile) { percent ->
+                    runOnUiThread {
+                        progressBar.progress = percent
+                        progressText.text = "$percent%"
+                    }
+                }
+                downloadDialog?.dismiss()
+                downloadDialog = null
+                installDownloadedApk(apkFile)
+            } catch (e: Exception) {
+                downloadDialog?.dismiss()
+                downloadDialog = null
+                Toast.makeText(
+                    this@MainActivity,
+                    getString(R.string.update_download_failed, e.localizedMessage ?: "Unknown error"),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun installDownloadedApk(apkFile: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            pendingInstallApk = apkFile
+            AlertDialog.Builder(this)
+                .setTitle(R.string.update_permission_title)
+                .setMessage(R.string.update_permission_message)
+                .setPositiveButton(R.string.update_permission_open) { _, _ ->
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                    unknownSourcesLauncher.launch(intent)
+                }
+                .setNegativeButton(R.string.update_dialog_later, null)
+                .show()
+            return
+        }
+        launchApkInstaller(apkFile)
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        val apkUri = FileProvider.getUriForFile(
+            this,
+            "$packageName.fileprovider",
+            apkFile
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(installIntent)
     }
 
     private fun handleActionButtonClick() {

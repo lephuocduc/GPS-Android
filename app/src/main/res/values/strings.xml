@@ -16,4 +16,18 @@
     <string name="hint_permission_required">Location permission is required to read GPS speed</string>
     <string name="cd_rotate_screen">Rotate screen orientation</string>
     <string name="cd_reset_max_speed">Tap to reset max speed</string>
+
+    <string name="btn_update">Cập nhật</string>
+    <string name="btn_update_available">Có bản mới</string>
+    <string name="btn_update_checking">Đang kiểm tra…</string>
+    <string name="update_dialog_title">Có phiên bản mới</string>
+    <string name="update_dialog_action">Cập nhật ngay</string>
+    <string name="update_dialog_later">Để sau</string>
+    <string name="update_up_to_date">Đang ở phiên bản mới nhất (v%1$s)</string>
+    <string name="update_check_failed">Không thể kiểm tra cập nhật: %1$s</string>
+    <string name="update_downloading_title">Đang tải bản cập nhật…</string>
+    <string name="update_download_failed">Tải bản cập nhật thất bại: %1$s</string>
+    <string name="update_permission_title">Cần cấp quyền cài đặt</string>
+    <string name="update_permission_message">Hãy bật \"Cho phép từ nguồn này\" để cập nhật trực tiếp trong app.</string>
+    <string name="update_permission_open">Mở cài đặt</string>
 </resources>

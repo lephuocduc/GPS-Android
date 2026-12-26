@@ -16,6 +16,7 @@ class SpeedometerViewModel : ViewModel() {
     private var hasPermission: Boolean = false
     private var isGpsProviderEnabled: Boolean = false
     private var lastFixElapsedMs: Long? = null
+    var hasAutoCheckedUpdate: Boolean = false
 
     fun onPermissionAndProviderState(
         hasLocationPermission: Boolean,
@@ -159,5 +160,13 @@ class SpeedometerViewModel : ViewModel() {
         _uiState.update { state ->
             state.copy(maxSpeedKmh = state.speedKmh)
         }
+    }
+
+    fun setCheckingUpdate(checking: Boolean) {
+        _uiState.update { it.copy(isCheckingUpdate = checking) }
+    }
+
+    fun setAvailableUpdate(release: ReleaseInfo?) {
+        _uiState.update { it.copy(availableUpdate = release, isCheckingUpdate = false) }
     }
 }

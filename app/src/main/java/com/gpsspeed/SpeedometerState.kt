@@ -16,7 +16,9 @@ data class SpeedometerUiState(
     val connectionReason: GpsConnectionReason = GpsConnectionReason.WAITING_FOR_SIGNAL,
     val accuracyMeters: Int? = null,
     val satellitesUsed: Int? = null,
-    val satellitesVisible: Int? = null
+    val satellitesVisible: Int? = null,
+    val availableUpdate: ReleaseInfo? = null,
+    val isCheckingUpdate: Boolean = false
 )
 
 object SpeedCalculator {
