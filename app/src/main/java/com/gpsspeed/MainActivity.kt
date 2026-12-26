@@ -50,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private var permissionPermanentlyDenied = false
     private var pendingInstallApk: File? = null
     private var downloadDialog: AlertDialog? = null
+    private var lastRenderedState: SpeedometerUiState? = null
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -120,10 +121,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val stalenessCheckRunnable = object : Runnable {
+    // Unified 500ms (2 Hz) foreground tick: drives 2x/sec speed updates and staleness checks
+    // without 60fps animation overhead or separate timers.
+    private val displayTickRunnable = object : Runnable {
         override fun run() {
-            viewModel.evaluateConnection(SystemClock.elapsedRealtime())
-            mainHandler.postDelayed(this, STALENESS_CHECK_INTERVAL_MS)
+            viewModel.onDisplayTick(SystemClock.elapsedRealtime())
+            mainHandler.postDelayed(this, UI_UPDATE_INTERVAL_MS)
         }
     }
 
@@ -164,15 +167,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
+    override fun onResume() {
+        super.onResume()
         refreshGpsTracking()
-        mainHandler.postDelayed(stalenessCheckRunnable, STALENESS_CHECK_INTERVAL_MS)
+        mainHandler.removeCallbacks(displayTickRunnable)
+        mainHandler.postDelayed(displayTickRunnable, UI_UPDATE_INTERVAL_MS)
     }
 
-    override fun onStop() {
-        super.onStop()
-        mainHandler.removeCallbacks(stalenessCheckRunnable)
+    override fun onPause() {
+        super.onPause()
+        // Immediately stop GPS & 2 Hz timer when screen turns off or app leaves foreground
+        mainHandler.removeCallbacks(displayTickRunnable)
         stopGpsListening()
     }
 
@@ -193,73 +198,94 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderState(state: SpeedometerUiState) {
-        binding.speedValue.text = state.speedKmh.toString()
-        binding.maxSpeedValue.text = "${state.maxSpeedKmh} ${getString(R.string.unit_kmh)}"
-        binding.accuracyValue.text = state.accuracyMeters?.let { "±$it m" }
-            ?: getString(R.string.value_placeholder)
-        binding.satellitesValue.text = if (state.satellitesUsed != null && state.satellitesVisible != null) {
-            "${state.satellitesUsed}/${state.satellitesVisible}"
-        } else {
-            getString(R.string.value_placeholder)
+        val prev = lastRenderedState
+
+        if (prev == null || prev.speedKmh != state.speedKmh) {
+            binding.speedValue.text = state.speedKmh.toString()
         }
 
-        if (state.isConnected) {
-            binding.statusContainer.setBackgroundResource(R.drawable.bg_status_connected)
-            binding.statusDot.setBackgroundResource(R.drawable.dot_connected)
-            binding.statusText.text = getString(R.string.gps_connected)
-            binding.statusText.setTextColor(ContextCompat.getColor(this, R.color.status_connected))
-        } else {
-            binding.statusContainer.setBackgroundResource(R.drawable.bg_status_disconnected)
-            binding.statusDot.setBackgroundResource(R.drawable.dot_disconnected)
-            binding.statusText.text = getString(R.string.gps_not_connected)
-            binding.statusText.setTextColor(ContextCompat.getColor(this, R.color.status_disconnected))
+        if (prev == null || prev.maxSpeedKmh != state.maxSpeedKmh) {
+            binding.maxSpeedValue.text = "${state.maxSpeedKmh} ${getString(R.string.unit_kmh)}"
         }
 
-        when {
-            state.isCheckingUpdate -> {
-                binding.btnUpdate.setBackgroundResource(R.drawable.bg_info_card)
-                binding.btnUpdate.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
-                binding.btnUpdate.text = getString(R.string.btn_update_checking)
-            }
-            state.availableUpdate != null -> {
-                binding.btnUpdate.setBackgroundResource(R.drawable.bg_update_available)
-                binding.btnUpdate.setTextColor(ContextCompat.getColor(this, R.color.accent_blue))
-                binding.btnUpdate.text = getString(R.string.btn_update_available)
-            }
-            else -> {
-                binding.btnUpdate.setBackgroundResource(R.drawable.bg_info_card)
-                binding.btnUpdate.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
-                binding.btnUpdate.text = getString(R.string.btn_update)
+        if (prev == null || prev.accuracyMeters != state.accuracyMeters) {
+            binding.accuracyValue.text = state.accuracyMeters?.let { "±$it m" }
+                ?: getString(R.string.value_placeholder)
+        }
+
+        if (prev == null || prev.satellitesUsed != state.satellitesUsed || prev.satellitesVisible != state.satellitesVisible) {
+            binding.satellitesValue.text = if (state.satellitesUsed != null && state.satellitesVisible != null) {
+                "${state.satellitesUsed}/${state.satellitesVisible}"
+            } else {
+                getString(R.string.value_placeholder)
             }
         }
 
-        when (state.connectionReason) {
-            GpsConnectionReason.CONNECTED -> {
-                binding.statusHint.visibility = View.GONE
-                binding.actionButton.visibility = View.GONE
+        if (prev == null || prev.isConnected != state.isConnected) {
+            if (state.isConnected) {
+                binding.statusContainer.setBackgroundResource(R.drawable.bg_status_connected)
+                binding.statusDot.setBackgroundResource(R.drawable.dot_connected)
+                binding.statusText.text = getString(R.string.gps_connected)
+                binding.statusText.setTextColor(ContextCompat.getColor(this, R.color.status_connected))
+            } else {
+                binding.statusContainer.setBackgroundResource(R.drawable.bg_status_disconnected)
+                binding.statusDot.setBackgroundResource(R.drawable.dot_disconnected)
+                binding.statusText.text = getString(R.string.gps_not_connected)
+                binding.statusText.setTextColor(ContextCompat.getColor(this, R.color.status_disconnected))
             }
-            GpsConnectionReason.WAITING_FOR_SIGNAL -> {
-                binding.statusHint.visibility = View.VISIBLE
-                binding.statusHint.text = getString(R.string.hint_waiting_gps)
-                binding.actionButton.visibility = View.GONE
-            }
-            GpsConnectionReason.GPS_DISABLED -> {
-                binding.statusHint.visibility = View.VISIBLE
-                binding.statusHint.text = getString(R.string.hint_gps_disabled)
-                binding.actionButton.visibility = View.VISIBLE
-                binding.actionButton.text = getString(R.string.action_enable_gps)
-            }
-            GpsConnectionReason.PERMISSION_REQUIRED -> {
-                binding.statusHint.visibility = View.VISIBLE
-                binding.statusHint.text = getString(R.string.hint_permission_required)
-                binding.actionButton.visibility = View.VISIBLE
-                binding.actionButton.text = if (permissionPermanentlyDenied) {
-                    getString(R.string.action_open_settings)
-                } else {
-                    getString(R.string.action_grant_permission)
+        }
+
+        if (prev == null || prev.isCheckingUpdate != state.isCheckingUpdate || prev.availableUpdate != state.availableUpdate) {
+            when {
+                state.isCheckingUpdate -> {
+                    binding.btnUpdate.setBackgroundResource(R.drawable.bg_info_card)
+                    binding.btnUpdate.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                    binding.btnUpdate.text = getString(R.string.btn_update_checking)
+                }
+                state.availableUpdate != null -> {
+                    binding.btnUpdate.setBackgroundResource(R.drawable.bg_update_available)
+                    binding.btnUpdate.setTextColor(ContextCompat.getColor(this, R.color.accent_blue))
+                    binding.btnUpdate.text = getString(R.string.btn_update_available)
+                }
+                else -> {
+                    binding.btnUpdate.setBackgroundResource(R.drawable.bg_info_card)
+                    binding.btnUpdate.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+                    binding.btnUpdate.text = getString(R.string.btn_update)
                 }
             }
         }
+
+        if (prev == null || prev.connectionReason != state.connectionReason) {
+            when (state.connectionReason) {
+                GpsConnectionReason.CONNECTED -> {
+                    binding.statusHint.visibility = View.GONE
+                    binding.actionButton.visibility = View.GONE
+                }
+                GpsConnectionReason.WAITING_FOR_SIGNAL -> {
+                    binding.statusHint.visibility = View.VISIBLE
+                    binding.statusHint.text = getString(R.string.hint_waiting_gps)
+                    binding.actionButton.visibility = View.GONE
+                }
+                GpsConnectionReason.GPS_DISABLED -> {
+                    binding.statusHint.visibility = View.VISIBLE
+                    binding.statusHint.text = getString(R.string.hint_gps_disabled)
+                    binding.actionButton.visibility = View.VISIBLE
+                    binding.actionButton.text = getString(R.string.action_enable_gps)
+                }
+                GpsConnectionReason.PERMISSION_REQUIRED -> {
+                    binding.statusHint.visibility = View.VISIBLE
+                    binding.statusHint.text = getString(R.string.hint_permission_required)
+                    binding.actionButton.visibility = View.VISIBLE
+                    binding.actionButton.text = if (permissionPermanentlyDenied) {
+                        getString(R.string.action_open_settings)
+                    } else {
+                        getString(R.string.action_grant_permission)
+                    }
+                }
+            }
+        }
+
+        lastRenderedState = state
     }
 
     private fun handleUpdateButtonClick() {
@@ -503,6 +529,6 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val GPS_UPDATE_INTERVAL_MS = 500L
-        private const val STALENESS_CHECK_INTERVAL_MS = 1_000L
+        private const val UI_UPDATE_INTERVAL_MS = 500L
     }
 }

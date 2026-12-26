@@ -34,19 +34,15 @@
         <TextView
             android:id="@+id/speedValue"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_height="wrap_content"
             android:fontFeatureSettings="tnum"
             android:gravity="center"
             android:includeFontPadding="false"
             android:maxLines="1"
             android:text="0"
             android:textColor="@color/text_primary"
-            android:textStyle="bold"
-            app:autoSizeMaxTextSize="200sp"
-            app:autoSizeMinTextSize="48sp"
-            app:autoSizeStepGranularity="2sp"
-            app:autoSizeTextType="uniform" />
+            android:textSize="148sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/speedUnit"

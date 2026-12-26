@@ -29,6 +29,17 @@ class SpeedometerStateTest {
     }
 
     @Test
+    fun stepDisplayedSpeed_updatesTwicePerSecondSmoothly() {
+        // First 500ms tick moves halfway (40 -> 42), second 500ms tick snaps to target (42 -> 44)
+        assertEquals(42, SpeedCalculator.stepDisplayedSpeed(40, 44, isFirstHalfStep = true))
+        assertEquals(44, SpeedCalculator.stepDisplayedSpeed(42, 44, isFirstHalfStep = false))
+
+        // Small diff (<= 1 km/h) snaps immediately
+        assertEquals(41, SpeedCalculator.stepDisplayedSpeed(40, 41, isFirstHalfStep = true))
+        assertEquals(40, SpeedCalculator.stepDisplayedSpeed(40, 40, isFirstHalfStep = true))
+    }
+
+    @Test
     fun versionComparator_detectsNewerVersions() {
         assertTrue(VersionComparator.isNewer("v1.0.2", "1.0.1"))
         assertTrue(VersionComparator.isNewer("1.0.10", "1.0.2"))
@@ -40,7 +51,7 @@ class SpeedometerStateTest {
     }
 
     @Test
-    fun viewModel_transitionsBetweenConnectedAndNotConnected() {
+    fun viewModel_transitionsBetweenConnectedAndNotConnectedWith2HzTicks() {
         val vm = SpeedometerViewModel()
 
         // Missing permission -> Not connected
@@ -61,7 +72,7 @@ class SpeedometerStateTest {
         assertFalse(vm.uiState.value.isConnected)
         assertEquals(GpsConnectionReason.WAITING_FOR_SIGNAL, vm.uiState.value.connectionReason)
 
-        // Fresh GPS fix arrives -> Connected with speed in km/h
+        // First fresh GPS fix arrives (54 km/h) -> immediately Connected, first half-step shown (27 km/h)
         vm.onLocationUpdate(
             hasSpeed = true,
             speedMps = 15f, // 54 km/h
@@ -71,12 +82,16 @@ class SpeedometerStateTest {
         )
         assertTrue(vm.uiState.value.isConnected)
         assertEquals(GpsConnectionReason.CONNECTED, vm.uiState.value.connectionReason)
-        assertEquals(54, vm.uiState.value.speedKmh)
+        assertEquals(27, vm.uiState.value.speedKmh)
         assertEquals(54, vm.uiState.value.maxSpeedKmh)
         assertEquals(4, vm.uiState.value.accuracyMeters)
 
+        // Next 500ms tick snaps to full target speed (54 km/h)
+        vm.onDisplayTick(nowElapsedMs = 3_500L)
+        assertEquals(54, vm.uiState.value.speedKmh)
+
         // Signal goes stale after timeout -> Not connected & speed resets to 0, max speed kept
-        vm.evaluateConnection(nowElapsedMs = 9_000L)
+        vm.onDisplayTick(nowElapsedMs = 9_000L)
         assertFalse(vm.uiState.value.isConnected)
         assertEquals(GpsConnectionReason.WAITING_FOR_SIGNAL, vm.uiState.value.connectionReason)
         assertEquals(0, vm.uiState.value.speedKmh)

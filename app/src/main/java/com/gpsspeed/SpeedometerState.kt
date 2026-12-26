@@ -1,5 +1,6 @@
 package com.gpsspeed
 
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class GpsConnectionReason {
@@ -41,5 +42,22 @@ object SpeedCalculator {
         if (lastFixElapsedMs == null) return false
         val age = nowElapsedMs - lastFixElapsedMs
         return age in 0..timeoutMs
+    }
+
+    /**
+     * Advances displayed speed toward the latest GPS speed on a 2 Hz (500ms) cadence:
+     * - First 500ms tick after a GPS fix: moves halfway to target for smooth 2x/sec updates
+     *   even on standard 1 Hz smartphone GPS chips, with zero 60fps animation overhead.
+     * - Second 500ms tick (or when difference is <= 1 km/h): snaps directly to target.
+     */
+    fun stepDisplayedSpeed(
+        currentDisplayed: Int,
+        targetSpeed: Int,
+        isFirstHalfStep: Boolean
+    ): Int {
+        if (currentDisplayed == targetSpeed) return targetSpeed
+        val diff = targetSpeed - currentDisplayed
+        if (!isFirstHalfStep || abs(diff) <= 1) return targetSpeed
+        return currentDisplayed + (diff / 2)
     }
 }
