@@ -795,7 +795,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val GPS_UPDATE_INTERVAL_MS = 500L
+        private const val GPS_UPDATE_INTERVAL_MS = 0L
         private const val UI_UPDATE_INTERVAL_MS = 500L
         private const val PROVIDER_POLL_INTERVAL_MS = 2_000L
         private const val SPEED_ALERT_BEEP_COOLDOWN_MS = 5_000L

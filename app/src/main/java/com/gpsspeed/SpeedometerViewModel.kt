@@ -17,8 +17,9 @@ class SpeedometerViewModel : ViewModel() {
     private var isGpsProviderEnabled: Boolean = false
     private var lastFixElapsedMs: Long? = null
     private var targetSpeedKmh: Int = 0
+    private var previousFixSpeedKmh: Int = 0
     private var latestAccuracyMeters: Int? = null
-    private var pendingFirstHalfStep: Boolean = false
+    private var pendingMidpointProjection: Boolean = false
     private var stationarySinceElapsedMs: Long? = null
     private var isManualPureModePinned: Boolean = false
     private var isAutoPureModeActive: Boolean = false
@@ -148,8 +149,8 @@ class SpeedometerViewModel : ViewModel() {
     }
 
     /**
-     * Records the latest GPS fix without forcing an immediate UI redraw;
-     * the 500ms (2 Hz) display tick consumes this value to keep UI work minimal and steady.
+     * Immediately displays the fresh GPS speed with zero buffering delay,
+     * and arms a single +500ms midpoint update for 2 Hz responsiveness while accelerating/braking.
      */
     fun onLocationUpdate(
         hasSpeed: Boolean,
@@ -160,24 +161,23 @@ class SpeedometerViewModel : ViewModel() {
     ) {
         if (!hasPermission || !isGpsProviderEnabled) return
 
-        val wasDisconnected = !_uiState.value.isConnected
-        lastFixElapsedMs = nowElapsedMs
-        targetSpeedKmh = if (hasSpeed) {
+        val hadPreviousFix = lastFixElapsedMs != null
+        val newSpeed = if (hasSpeed) {
             SpeedCalculator.metersPerSecondToKmh(speedMps)
         } else {
             0
         }
+        previousFixSpeedKmh = if (hadPreviousFix) targetSpeedKmh else newSpeed
+        targetSpeedKmh = newSpeed
+        lastFixElapsedMs = nowElapsedMs
         latestAccuracyMeters = if (hasAccuracy && accuracyMeters.isFinite() && accuracyMeters >= 0f) {
             accuracyMeters.roundToInt()
         } else {
             null
         }
-        pendingFirstHalfStep = true
+        pendingMidpointProjection = hadPreviousFix
 
-        // Immediately reflect transition from Not connected -> Connected on first fix
-        if (wasDisconnected) {
-            onDisplayTick(nowElapsedMs)
-        }
+        publishConnectedSpeed(displayedSpeed = newSpeed, nowElapsedMs = nowElapsedMs)
     }
 
     fun onSatellitesChanged(usedInFix: Int, visibleTotal: Int) {
@@ -222,7 +222,7 @@ class SpeedometerViewModel : ViewModel() {
 
     /**
      * Invoked every 500ms (2 times per second) while the Activity is in the foreground.
-     * Handles GPS staleness, 2 Hz displayed speed updates, speed limit alerts,
+     * Handles GPS staleness, +500ms midpoint speed updates, speed limit alerts,
      * stationary auto-dim, and automatic Pure Speed Mode while moving.
      */
     fun onDisplayTick(nowElapsedMs: Long) {
@@ -281,8 +281,9 @@ class SpeedometerViewModel : ViewModel() {
         val fresh = SpeedCalculator.isFixFresh(lastFixElapsedMs, nowElapsedMs)
         if (!fresh) {
             targetSpeedKmh = 0
+            previousFixSpeedKmh = 0
             latestAccuracyMeters = null
-            pendingFirstHalfStep = false
+            pendingMidpointProjection = false
             val shouldDim = updateStationaryAndShouldDim(speedKmh = 0, nowElapsedMs = nowElapsedMs)
             val pureMode = evaluatePureSpeedMode(speedKmh = 0, nowElapsedMs = nowElapsedMs)
             _uiState.update { state ->
@@ -310,22 +311,30 @@ class SpeedometerViewModel : ViewModel() {
             return
         }
 
-        val currentState = _uiState.value
-        val nextSpeed = SpeedCalculator.stepDisplayedSpeed(
-            currentDisplayed = currentState.speedKmh,
-            targetSpeed = targetSpeedKmh,
-            isFirstHalfStep = pendingFirstHalfStep
-        )
-        pendingFirstHalfStep = false
+        val lastFix = lastFixElapsedMs ?: nowElapsedMs
+        val nextSpeed = if (pendingMidpointProjection && nowElapsedMs - lastFix >= 350L) {
+            pendingMidpointProjection = false
+            SpeedCalculator.projectMidpointSpeed(
+                latestSpeed = targetSpeedKmh,
+                previousSpeed = previousFixSpeedKmh
+            )
+        } else {
+            _uiState.value.speedKmh
+        }
 
-        val nextMax = max(currentState.maxSpeedKmh, max(nextSpeed, targetSpeedKmh))
-        val isOverLimit = SpeedCalculator.isOverSpeedLimit(nextSpeed, currentState.speedLimitKmh)
-        val shouldDim = updateStationaryAndShouldDim(speedKmh = nextSpeed, nowElapsedMs = nowElapsedMs)
-        val pureMode = evaluatePureSpeedMode(speedKmh = nextSpeed, nowElapsedMs = nowElapsedMs)
+        publishConnectedSpeed(displayedSpeed = nextSpeed, nowElapsedMs = nowElapsedMs)
+    }
+
+    private fun publishConnectedSpeed(displayedSpeed: Int, nowElapsedMs: Long) {
+        val currentState = _uiState.value
+        val nextMax = max(currentState.maxSpeedKmh, max(displayedSpeed, targetSpeedKmh))
+        val isOverLimit = SpeedCalculator.isOverSpeedLimit(displayedSpeed, currentState.speedLimitKmh)
+        val shouldDim = updateStationaryAndShouldDim(speedKmh = displayedSpeed, nowElapsedMs = nowElapsedMs)
+        val pureMode = evaluatePureSpeedMode(speedKmh = displayedSpeed, nowElapsedMs = nowElapsedMs)
 
         if (currentState.isConnected &&
             currentState.connectionReason == GpsConnectionReason.CONNECTED &&
-            currentState.speedKmh == nextSpeed &&
+            currentState.speedKmh == displayedSpeed &&
             currentState.maxSpeedKmh == nextMax &&
             currentState.accuracyMeters == latestAccuracyMeters &&
             currentState.isOverSpeedLimit == isOverLimit &&
@@ -337,7 +346,7 @@ class SpeedometerViewModel : ViewModel() {
 
         _uiState.update { state ->
             state.copy(
-                speedKmh = nextSpeed,
+                speedKmh = displayedSpeed,
                 maxSpeedKmh = nextMax,
                 isConnected = true,
                 connectionReason = GpsConnectionReason.CONNECTED,
@@ -398,7 +407,8 @@ class SpeedometerViewModel : ViewModel() {
     private fun clearFixState() {
         lastFixElapsedMs = null
         targetSpeedKmh = 0
+        previousFixSpeedKmh = 0
         latestAccuracyMeters = null
-        pendingFirstHalfStep = false
+        pendingMidpointProjection = false
     }
 }
