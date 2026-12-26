@@ -1,0 +1,43 @@
+package com.gpsspeed
+
+import kotlin.math.roundToInt
+
+enum class GpsConnectionReason {
+    CONNECTED,
+    WAITING_FOR_SIGNAL,
+    GPS_DISABLED,
+    PERMISSION_REQUIRED
+}
+
+data class SpeedometerUiState(
+    val speedKmh: Int = 0,
+    val maxSpeedKmh: Int = 0,
+    val isConnected: Boolean = false,
+    val connectionReason: GpsConnectionReason = GpsConnectionReason.WAITING_FOR_SIGNAL,
+    val accuracyMeters: Int? = null,
+    val satellitesUsed: Int? = null,
+    val satellitesVisible: Int? = null
+)
+
+object SpeedCalculator {
+    const val MPS_TO_KMH = 3.6f
+    const val STATIONARY_THRESHOLD_KMH = 0.5f
+    const val GPS_FIX_TIMEOUT_MS = 5_000L
+
+    fun metersPerSecondToKmh(speedMps: Float): Int {
+        if (!speedMps.isFinite() || speedMps <= 0f) return 0
+        val kmh = speedMps * MPS_TO_KMH
+        if (kmh < STATIONARY_THRESHOLD_KMH) return 0
+        return kmh.roundToInt()
+    }
+
+    fun isFixFresh(
+        lastFixElapsedMs: Long?,
+        nowElapsedMs: Long,
+        timeoutMs: Long = GPS_FIX_TIMEOUT_MS
+    ): Boolean {
+        if (lastFixElapsedMs == null) return false
+        val age = nowElapsedMs - lastFixElapsedMs
+        return age in 0..timeoutMs
+    }
+}

@@ -1,0 +1,308 @@
+package com.gpsspeed
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.location.GnssStatus
+import android.location.Location
+import android.location.LocationManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.View
+import android.view.WindowManager
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.location.LocationListenerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.gpsspeed.databinding.ActivityMainBinding
+import kotlinx.coroutines.launch
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMainBinding
+    private val viewModel: SpeedometerViewModel by viewModels()
+
+    private lateinit var locationManager: LocationManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var isListeningGps = false
+    private var hasAskedPermissionOnce = false
+    private var permissionPermanentlyDenied = false
+
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasAskedPermissionOnce = true
+        permissionPermanentlyDenied = !granted && !shouldShowRequestPermissionRationale(
+            Manifest.permission.ACCESS_FINE_LOCATION
+        )
+        refreshGpsTracking()
+    }
+
+    // LocationListenerCompat prevents AbstractMethodError on Android 8 (API 26)
+    // where LocationListener.onStatusChanged did not yet have a default implementation.
+    private val gpsLocationListener = object : LocationListenerCompat {
+        override fun onLocationChanged(location: Location) {
+            viewModel.onLocationUpdate(
+                hasSpeed = location.hasSpeed(),
+                speedMps = location.speed,
+                hasAccuracy = location.hasAccuracy(),
+                accuracyMeters = location.accuracy,
+                nowElapsedMs = SystemClock.elapsedRealtime()
+            )
+        }
+
+        override fun onProviderEnabled(provider: String) {
+            if (provider == LocationManager.GPS_PROVIDER) {
+                refreshGpsTracking()
+            }
+        }
+
+        override fun onProviderDisabled(provider: String) {
+            if (provider == LocationManager.GPS_PROVIDER) {
+                viewModel.onPermissionAndProviderState(
+                    hasLocationPermission = hasFineLocationPermission(),
+                    gpsProviderEnabled = false,
+                    nowElapsedMs = SystemClock.elapsedRealtime()
+                )
+            }
+        }
+    }
+
+    private val gnssStatusCallback = object : GnssStatus.Callback() {
+        override fun onSatelliteStatusChanged(status: GnssStatus) {
+            val total = status.satelliteCount
+            var used = 0
+            for (i in 0 until total) {
+                if (status.usedInFix(i)) {
+                    used++
+                }
+            }
+            viewModel.onSatellitesChanged(usedInFix = used, visibleTotal = total)
+        }
+
+        override fun onStopped() {
+            viewModel.onGpsStopped()
+        }
+    }
+
+    private val stalenessCheckRunnable = object : Runnable {
+        override fun run() {
+            viewModel.evaluateConnection(SystemClock.elapsedRealtime())
+            mainHandler.postDelayed(this, STALENESS_CHECK_INTERVAL_MS)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
+
+        binding.btnRotate.setOnClickListener {
+            toggleOrientation()
+        }
+
+        binding.cardMaxSpeed.setOnClickListener {
+            viewModel.resetMaxSpeed()
+        }
+
+        binding.actionButton.setOnClickListener {
+            handleActionButtonClick()
+        }
+
+        observeUiState()
+
+        if (!hasFineLocationPermission() && savedInstanceState == null) {
+            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        refreshGpsTracking()
+        mainHandler.postDelayed(stalenessCheckRunnable, STALENESS_CHECK_INTERVAL_MS)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        mainHandler.removeCallbacks(stalenessCheckRunnable)
+        stopGpsListening()
+    }
+
+    private fun observeUiState() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.uiState.collect { state ->
+                    renderState(state)
+                }
+            }
+        }
+    }
+
+    private fun renderState(state: SpeedometerUiState) {
+        binding.speedValue.text = state.speedKmh.toString()
+        binding.maxSpeedValue.text = "${state.maxSpeedKmh} ${getString(R.string.unit_kmh)}"
+        binding.accuracyValue.text = state.accuracyMeters?.let { "±$it m" }
+            ?: getString(R.string.value_placeholder)
+        binding.satellitesValue.text = if (state.satellitesUsed != null && state.satellitesVisible != null) {
+            "${state.satellitesUsed}/${state.satellitesVisible}"
+        } else {
+            getString(R.string.value_placeholder)
+        }
+
+        if (state.isConnected) {
+            binding.statusContainer.setBackgroundResource(R.drawable.bg_status_connected)
+            binding.statusDot.setBackgroundResource(R.drawable.dot_connected)
+            binding.statusText.text = getString(R.string.gps_connected)
+            binding.statusText.setTextColor(ContextCompat.getColor(this, R.color.status_connected))
+        } else {
+            binding.statusContainer.setBackgroundResource(R.drawable.bg_status_disconnected)
+            binding.statusDot.setBackgroundResource(R.drawable.dot_disconnected)
+            binding.statusText.text = getString(R.string.gps_not_connected)
+            binding.statusText.setTextColor(ContextCompat.getColor(this, R.color.status_disconnected))
+        }
+
+        when (state.connectionReason) {
+            GpsConnectionReason.CONNECTED -> {
+                binding.statusHint.visibility = View.GONE
+                binding.actionButton.visibility = View.GONE
+            }
+            GpsConnectionReason.WAITING_FOR_SIGNAL -> {
+                binding.statusHint.visibility = View.VISIBLE
+                binding.statusHint.text = getString(R.string.hint_waiting_gps)
+                binding.actionButton.visibility = View.GONE
+            }
+            GpsConnectionReason.GPS_DISABLED -> {
+                binding.statusHint.visibility = View.VISIBLE
+                binding.statusHint.text = getString(R.string.hint_gps_disabled)
+                binding.actionButton.visibility = View.VISIBLE
+                binding.actionButton.text = getString(R.string.action_enable_gps)
+            }
+            GpsConnectionReason.PERMISSION_REQUIRED -> {
+                binding.statusHint.visibility = View.VISIBLE
+                binding.statusHint.text = getString(R.string.hint_permission_required)
+                binding.actionButton.visibility = View.VISIBLE
+                binding.actionButton.text = if (permissionPermanentlyDenied) {
+                    getString(R.string.action_open_settings)
+                } else {
+                    getString(R.string.action_grant_permission)
+                }
+            }
+        }
+    }
+
+    private fun handleActionButtonClick() {
+        when (viewModel.uiState.value.connectionReason) {
+            GpsConnectionReason.PERMISSION_REQUIRED -> {
+                if (permissionPermanentlyDenied && hasAskedPermissionOnce) {
+                    val intent = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", packageName, null)
+                    )
+                    startActivity(intent)
+                } else {
+                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                }
+            }
+            GpsConnectionReason.GPS_DISABLED -> {
+                startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            }
+            else -> Unit
+        }
+    }
+
+    private fun toggleOrientation() {
+        val currentOrientation = resources.configuration.orientation
+        requestedOrientation = if (currentOrientation == Configuration.ORIENTATION_LANDSCAPE) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+
+    private fun hasFineLocationPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun isGpsProviderEnabled(): Boolean {
+        return runCatching {
+            locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+        }.getOrDefault(false)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun refreshGpsTracking() {
+        val hasPermission = hasFineLocationPermission()
+        val gpsEnabled = isGpsProviderEnabled()
+
+        viewModel.onPermissionAndProviderState(
+            hasLocationPermission = hasPermission,
+            gpsProviderEnabled = gpsEnabled,
+            nowElapsedMs = SystemClock.elapsedRealtime()
+        )
+
+        if (!hasPermission) {
+            stopGpsListening()
+            return
+        }
+
+        if (!isListeningGps) {
+            val hasGpsHardware = locationManager.allProviders.contains(LocationManager.GPS_PROVIDER)
+            if (hasGpsHardware) {
+                locationManager.requestLocationUpdates(
+                    LocationManager.GPS_PROVIDER,
+                    GPS_UPDATE_INTERVAL_MS,
+                    0f,
+                    gpsLocationListener,
+                    Looper.getMainLooper()
+                )
+                registerGnssCallbackCompat()
+                isListeningGps = true
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private fun registerGnssCallbackCompat() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            locationManager.registerGnssStatusCallback(
+                ContextCompat.getMainExecutor(this),
+                gnssStatusCallback
+            )
+        } else {
+            locationManager.registerGnssStatusCallback(gnssStatusCallback, mainHandler)
+        }
+    }
+
+    private fun stopGpsListening() {
+        if (!isListeningGps) return
+        runCatching { locationManager.removeUpdates(gpsLocationListener) }
+        runCatching { locationManager.unregisterGnssStatusCallback(gnssStatusCallback) }
+        isListeningGps = false
+    }
+
+    companion object {
+        private const val GPS_UPDATE_INTERVAL_MS = 500L
+        private const val STALENESS_CHECK_INTERVAL_MS = 1_000L
+    }
+}

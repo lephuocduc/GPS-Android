@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GPS Speed</string>
+    <string name="unit_kmh">km/h</string>
+    <string name="gps_connected">Connected</string>
+    <string name="gps_not_connected">Not connected</string>
+    <string name="label_max_speed">MAX</string>
+    <string name="label_accuracy">ACCURACY</string>
+    <string name="label_satellites">SATELLITES</string>
+    <string name="value_placeholder">--</string>
+    <string name="action_grant_permission">Grant GPS Permission</string>
+    <string name="action_enable_gps">Turn On GPS</string>
+    <string name="action_open_settings">Open App Settings</string>
+    <string name="hint_waiting_gps">Waiting for GPS signal…</string>
+    <string name="hint_gps_disabled">GPS is turned off on this device</string>
+    <string name="hint_permission_required">Location permission is required to read GPS speed</string>
+    <string name="cd_rotate_screen">Rotate screen orientation</string>
+    <string name="cd_reset_max_speed">Tap to reset max speed</string>
+</resources>
