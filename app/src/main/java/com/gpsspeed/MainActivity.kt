@@ -62,7 +62,6 @@ class MainActivity : AppCompatActivity() {
     private var pendingInstallApk: File? = null
     private var downloadDialog: AlertDialog? = null
     private var lastRenderedState: SpeedometerUiState? = null
-    private var lastGpsReconnectAttemptMs: Long = 0L
     private var lastProviderPollMs: Long = 0L
     private var connectingDotStep: Int = 0
     private var lastBeepElapsedMs: Long = 0L
@@ -735,9 +734,8 @@ class MainActivity : AppCompatActivity() {
                     gpsLocationListener,
                     Looper.getMainLooper()
                 )
-                registerGnssCallbackCompat()
+                runCatching { registerGnssCallbackCompat() }
                 isListeningGps = true
-                lastGpsReconnectAttemptMs = now
             }
         }
     }
@@ -745,18 +743,17 @@ class MainActivity : AppCompatActivity() {
     private fun handleAutoReconnect(nowElapsedMs: Long) {
         val state = viewModel.uiState.value
         if (state.isConnected) {
-            lastGpsReconnectAttemptMs = nowElapsedMs
             return
         }
 
         // Poll GPS provider state every 2s while disconnected so enabling GPS from Quick Settings
-        // immediately resumes connecting without needing to leave and reopen the app.
+        // immediately starts connecting without needing to leave and reopen the app.
         if (nowElapsedMs - lastProviderPollMs >= PROVIDER_POLL_INTERVAL_MS) {
             lastProviderPollMs = nowElapsedMs
             val hasPermission = hasFineLocationPermission()
             val gpsEnabled = isGpsProviderEnabled()
-            if (hasPermission && gpsEnabled && state.connectionReason != GpsConnectionReason.WAITING_FOR_SIGNAL) {
-                refreshGpsTracking(forceRestart = true)
+            if (hasPermission && gpsEnabled && (!isListeningGps || state.connectionReason != GpsConnectionReason.WAITING_FOR_SIGNAL)) {
+                refreshGpsTracking(forceRestart = false)
                 return
             }
         }
@@ -770,8 +767,9 @@ class MainActivity : AppCompatActivity() {
             }
             binding.statusHint.text = "${getString(R.string.hint_waiting_gps)}$dots"
 
-            if (!isListeningGps || nowElapsedMs - lastGpsReconnectAttemptMs >= GPS_RECONNECT_INTERVAL_MS) {
-                refreshGpsTracking(forceRestart = true)
+            // Never tear down an active GPS listener while acquiring a fix; only start if not listening.
+            if (!isListeningGps) {
+                refreshGpsTracking(forceRestart = false)
             }
         }
     }
@@ -800,7 +798,6 @@ class MainActivity : AppCompatActivity() {
         private const val GPS_UPDATE_INTERVAL_MS = 500L
         private const val UI_UPDATE_INTERVAL_MS = 500L
         private const val PROVIDER_POLL_INTERVAL_MS = 2_000L
-        private const val GPS_RECONNECT_INTERVAL_MS = 12_000L
         private const val SPEED_ALERT_BEEP_COOLDOWN_MS = 5_000L
         private const val DIMMED_SCREEN_BRIGHTNESS = 0.01f
         private const val DIMMED_UI_ALPHA = 0.45f

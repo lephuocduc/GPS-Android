@@ -31,7 +31,7 @@ object SpeedCalculator {
     const val MPS_TO_KMH = 3.6f
     const val STATIONARY_THRESHOLD_KMH = 0.5f
     const val STATIONARY_DIM_MAX_KMH = 2
-    const val GPS_FIX_TIMEOUT_MS = 5_000L
+    const val GPS_FIX_TIMEOUT_MS = 10_000L
     const val AUTO_DIM_DELAY_MS = 15_000L
 
     fun metersPerSecondToKmh(speedMps: Float): Int {

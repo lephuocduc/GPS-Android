@@ -23,8 +23,8 @@ class SpeedometerStateTest {
     fun isFixFresh_checksTimeoutBoundary() {
         assertFalse(SpeedCalculator.isFixFresh(null, 10_000L))
         assertTrue(SpeedCalculator.isFixFresh(10_000L, 10_000L))
-        assertTrue(SpeedCalculator.isFixFresh(10_000L, 15_000L))
-        assertFalse(SpeedCalculator.isFixFresh(10_000L, 15_001L))
+        assertTrue(SpeedCalculator.isFixFresh(10_000L, 20_000L))
+        assertFalse(SpeedCalculator.isFixFresh(10_000L, 20_001L))
         assertFalse(SpeedCalculator.isFixFresh(10_000L, 9_999L))
     }
 
@@ -127,7 +127,7 @@ class SpeedometerStateTest {
         vm.onDisplayTick(nowElapsedMs = 3_500L)
         assertEquals(54, vm.uiState.value.speedKmh)
 
-        vm.onDisplayTick(nowElapsedMs = 9_000L)
+        vm.onDisplayTick(nowElapsedMs = 14_000L)
         assertFalse(vm.uiState.value.isConnected)
         assertEquals(GpsConnectionReason.WAITING_FOR_SIGNAL, vm.uiState.value.connectionReason)
         assertEquals(0, vm.uiState.value.speedKmh)
